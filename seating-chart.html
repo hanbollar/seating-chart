@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Seating Chart</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #1a1a2e;
+            color: #eee;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        .toolbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: #16213e;
+            padding: 10px 20px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            z-index: 1000;
+            border-bottom: 1px solid #0f3460;
+        }
+
+        button {
+            background: #0f3460;
+            color: #eee;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background: #1a4a7a;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .zoom-controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-left: 20px;
+            padding-left: 20px;
+            border-left: 1px solid #0f3460;
+        }
+
+        .zoom-controls button {
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            font-size: 18px;
+            font-weight: bold;
+        }
+
+        .zoom-level {
+            font-size: 13px;
+            color: #888;
+            min-width: 50px;
+            text-align: center;
+        }
+
+        .status {
+            margin-left: auto;
+            font-size: 13px;
+            color: #888;
+        }
+
+        .status.saving {
+            color: #f39c12;
+        }
+
+        .status.saved {
+            color: #27ae60;
+        }
+
+        .status.error {
+            color: #e74c3c;
+        }
+
+        .main-container {
+            display: flex;
+            margin-top: 50px;
+            height: calc(100vh - 50px);
+        }
+
+        .chart-area {
+            flex: 1;
+            position: relative;
+            overflow: auto;
+        }
+
+        .chart-canvas {
+            position: relative;
+            width: 3000px;
+            height: 2000px;
+            transform-origin: 0 0;
+        }
+
+        .sidebar {
+            width: 280px;
+            background: #16213e;
+            border-left: 1px solid #0f3460;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .sidebar-section {
+            padding: 15px;
+            border-bottom: 1px solid #0f3460;
+        }
+
+        .sidebar-section h3 {
+            font-size: 14px;
+            margin-bottom: 10px;
+            color: #aaa;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .legend {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+        }
+
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 3px;
+        }
+
+        .table-legend {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        .table-legend-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 12px;
+        }
+
+        .table-legend-circle {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+        }
+
+        .unassigned-area {
+            flex: 1;
+            overflow-y: auto;
+            padding: 15px;
+        }
+
+        .unassigned-area h3 {
+            font-size: 14px;
+            margin-bottom: 10px;
+            color: #aaa;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .unassigned-list {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            min-height: 100px;
+            background: rgba(0,0,0,0.2);
+            border-radius: 8px;
+            padding: 10px;
+        }
+
+        .table-container {
+            position: absolute;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .table-circle {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: move;
+            transition: box-shadow 0.2s;
+            user-select: none;
+            position: relative;
+            z-index: 2;
+        }
+
+        .table-circle:hover {
+            box-shadow: 0 0 20px rgba(255,255,255,0.2);
+        }
+
+        .table-circle.over-capacity {
+            background: linear-gradient(135deg, #c0392b, #e74c3c);
+        }
+
+        .table-circle.under-capacity {
+            background: linear-gradient(135deg, #2980b9, #3498db);
+        }
+
+        .table-circle.good-capacity {
+            background: linear-gradient(135deg, #27ae60, #2ecc71);
+        }
+
+        .table-number {
+            font-size: 24px;
+            font-weight: bold;
+            color: white;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .table-count {
+            font-size: 10px;
+            color: rgba(255,255,255,0.8);
+            margin-top: 1px;
+        }
+
+        .guests-orbit {
+            position: absolute;
+            width: 280px;
+            height: 280px;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+        }
+
+        .chart-canvas.is-dragging .guests-orbit {
+            pointer-events: auto;
+        }
+
+        .guest-card {
+            position: absolute;
+            background: #2c3e50;
+            padding: 6px 10px;
+            border-radius: 4px;
+            font-size: 14px;
+            cursor: grab;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            transition: transform 0.1s, box-shadow 0.1s;
+            pointer-events: auto;
+            white-space: nowrap;
+            max-width: 150px;
+            overflow: hidden;
+        }
+
+        .guest-card:hover {
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            z-index: 10;
+            background: #3d5166;
+        }
+
+        .guest-card.dragging {
+            opacity: 0.7;
+            cursor: grabbing;
+            background: #f39c12;
+            z-index: 1000;
+        }
+
+        /* Disable pointer events on other guest cards while dragging */
+        .chart-canvas.is-dragging .guest-card:not(.dragging) {
+            pointer-events: none;
+        }
+
+        .chart-canvas.is-dragging .table-drop-zone {
+            background: rgba(46, 204, 113, 0.1);
+            border: 2px dashed rgba(46, 204, 113, 0.5);
+        }
+
+        .guest-name {
+            font-weight: 500;
+            color: #fff;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .guest-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2px;
+        }
+
+        .guest-tag {
+            font-size: 11px;
+            padding: 2px 5px;
+            border-radius: 2px;
+            color: #fff;
+        }
+
+        .guest-card.in-sidebar {
+            position: relative;
+            max-width: none;
+            white-space: normal;
+        }
+
+        .drop-zone-active {
+            outline: 2px dashed #f39c12;
+            outline-offset: 2px;
+        }
+
+        .table-drop-zone {
+            position: absolute;
+            width: 280px;
+            height: 280px;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            border-radius: 50%;
+            z-index: 1;
+        }
+
+        .table-drop-zone.drop-zone-active {
+            background: rgba(243, 156, 18, 0.1);
+            outline: 2px dashed #f39c12;
+        }
+
+        .welcome {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: #666;
+        }
+
+        .welcome h2 {
+            margin-bottom: 10px;
+        }
+
+        .welcome p {
+            font-size: 14px;
+        }
+
+        .browser-warning {
+            background: #e74c3c;
+            color: white;
+            padding: 10px 20px;
+            text-align: center;
+            font-size: 14px;
+        }
+
+        .instructions {
+            font-size: 11px;
+            color: #666;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div id="browserWarning" class="browser-warning" style="display: none;">
+        This page requires Chrome or Edge for file system access. Please open in Chrome or Edge.
+    </div>
+
+    <div class="toolbar">
+        <button id="openFileBtn">Open ODS File</button>
+        <button id="reloadBtn" disabled>Reload from File</button>
+        <button id="saveNowBtn" disabled>Save Now</button>
+
+        <div class="zoom-controls">
+            <button id="zoomOutBtn">-</button>
+            <span class="zoom-level" id="zoomLevel">100%</span>
+            <button id="zoomInBtn">+</button>
+            <button id="zoomResetBtn">Reset</button>
+        </div>
+
+        <span class="status" id="status">No file loaded</span>
+    </div>
+
+    <div class="main-container">
+        <div class="chart-area" id="chartArea">
+            <div class="chart-canvas" id="chartCanvas">
+                <div class="welcome" id="welcome">
+                    <h2>Seating Chart</h2>
+                    <p>Click "Open ODS File" to load your seating data</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="sidebar">
+            <div class="sidebar-section">
+                <h3>Table Capacity</h3>
+                <div class="table-legend">
+                    <div class="table-legend-item">
+                        <div class="table-legend-circle" style="background: #e74c3c;"></div>
+                        <span>10+ (over)</span>
+                    </div>
+                    <div class="table-legend-item">
+                        <div class="table-legend-circle" style="background: #2ecc71;"></div>
+                        <span>7-9 (good)</span>
+                    </div>
+                    <div class="table-legend-item">
+                        <div class="table-legend-circle" style="background: #3498db;"></div>
+                        <span>0-6 (under)</span>
+                    </div>
+                </div>
+                <p class="instructions">Scroll to zoom. Drag tables to move. Drag names between tables.</p>
+            </div>
+
+            <div class="sidebar-section">
+                <h3>Person Labels</h3>
+                <div class="legend" id="labelLegend">
+                    <div class="legend-item" style="color: #666;">No labels yet</div>
+                </div>
+            </div>
+
+            <div class="unassigned-area">
+                <h3>Unassigned (<span id="unassignedCount">0</span>)</h3>
+                <div class="unassigned-list" id="unassignedList"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Check browser support
+        if (!('showOpenFilePicker' in window)) {
+            document.getElementById('browserWarning').style.display = 'block';
+        }
+
+        // Tag colors - will be dynamically assigned
+        const tagColors = {};
+        const colorPalette = [
+            '#9b59b6', '#e91e63', '#00bcd4', '#ff9800', '#795548',
+            '#607d8b', '#8bc34a', '#ffc107', '#03a9f4', '#e91e63',
+            '#673ab7', '#009688', '#ff5722', '#2196f3', '#4caf50'
+        ];
+        let colorIndex = 0;
+
+        // State
+        let fileHandle = null;
+        let data = []; // Array of {firstName, lastName, label, tableNumber}
+        let tablePositions = {}; // {tableNumber: {x, y}}
+        let hasChanges = false;
+        let autoSaveInterval = null;
+        let zoomLevel = 1;
+
+        // DOM elements
+        const openFileBtn = document.getElementById('openFileBtn');
+        const reloadBtn = document.getElementById('reloadBtn');
+        const saveNowBtn = document.getElementById('saveNowBtn');
+        const zoomInBtn = document.getElementById('zoomInBtn');
+        const zoomOutBtn = document.getElementById('zoomOutBtn');
+        const zoomResetBtn = document.getElementById('zoomResetBtn');
+        const zoomLevelEl = document.getElementById('zoomLevel');
+        const statusEl = document.getElementById('status');
+        const chartArea = document.getElementById('chartArea');
+        const chartCanvas = document.getElementById('chartCanvas');
+        const welcome = document.getElementById('welcome');
+        const labelLegend = document.getElementById('labelLegend');
+        const unassignedList = document.getElementById('unassignedList');
+        const unassignedCount = document.getElementById('unassignedCount');
+
+        // Zoom functions
+        function setZoom(level) {
+            zoomLevel = Math.min(Math.max(level, 0.25), 3);
+            chartCanvas.style.transform = `scale(${zoomLevel})`;
+            zoomLevelEl.textContent = Math.round(zoomLevel * 100) + '%';
+        }
+
+        zoomInBtn.addEventListener('click', () => setZoom(zoomLevel + 0.1));
+        zoomOutBtn.addEventListener('click', () => setZoom(zoomLevel - 0.1));
+        zoomResetBtn.addEventListener('click', () => setZoom(1));
+
+        // Mouse wheel zoom
+        chartArea.addEventListener('wheel', (e) => {
+            if (e.ctrlKey || e.metaKey) {
+                e.preventDefault();
+                const delta = e.deltaY > 0 ? -0.1 : 0.1;
+                setZoom(zoomLevel + delta);
+            }
+        }, { passive: false });
+
+        // Initialize table positions in a scattered pattern
+        function initTablePositions() {
+            const positions = [
+                {x: 200, y: 200}, {x: 500, y: 180}, {x: 800, y: 200}, {x: 1100, y: 180},
+                {x: 200, y: 500}, {x: 500, y: 480}, {x: 800, y: 500}, {x: 1100, y: 480},
+                {x: 200, y: 800}, {x: 500, y: 780}, {x: 800, y: 800}, {x: 1100, y: 780}
+            ];
+            for (let i = 0; i <= 11; i++) {
+                if (!tablePositions[i]) {
+                    tablePositions[i] = positions[i] || {x: 200 + (i % 4) * 300, y: 200 + Math.floor(i / 4) * 300};
+                }
+            }
+        }
+
+        // Get color for a tag
+        function getTagColor(tag) {
+            const normalizedTag = tag.trim().toLowerCase();
+            if (!tagColors[normalizedTag]) {
+                tagColors[normalizedTag] = colorPalette[colorIndex % colorPalette.length];
+                colorIndex++;
+            }
+            return tagColors[normalizedTag];
+        }
+
+        // Update status display
+        function setStatus(text, type = '') {
+            statusEl.textContent = text;
+            statusEl.className = 'status ' + type;
+        }
+
+        // Parse ODS file
+        async function parseODSFile(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const workbook = XLSX.read(arrayBuffer, {type: 'array'});
+
+            // Parse first sheet (Seating/people)
+            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+            const jsonData = XLSX.utils.sheet_to_json(firstSheet, {defval: ''});
+
+            const people = jsonData.map((row, index) => ({
+                id: index,
+                firstName: row['first name'] || row['First Name'] || row['first_name'] || '',
+                lastName: row['last name'] || row['Last Name'] || row['last_name'] || '',
+                label: row['Person Labeling'] || row['person labeling'] || row['Person_Labeling'] || '',
+                tableNumber: parseTableNumber(row['Table Number'] ?? row['table number'] ?? row['Table_Number'])
+            }));
+
+            // Parse tables sheet if it exists
+            let tables = null;
+            const tablesSheetName = workbook.SheetNames.find(name => name.toLowerCase() === 'tables');
+            if (tablesSheetName) {
+                const tablesSheet = workbook.Sheets[tablesSheetName];
+                const tablesData = XLSX.utils.sheet_to_json(tablesSheet, {defval: ''});
+                tables = tablesData.map(row => ({
+                    tableLocation: row['Table Location'] ?? row['table location'] ?? row['Table_Location'] ?? '',
+                    x: parseFloat(row['x'] || row['X'] || 0),
+                    y: parseFloat(row['y'] || row['Y'] || 0)
+                }));
+            }
+
+            return { people, tables };
+        }
+
+        // Parse table number - handle various formats
+        function parseTableNumber(value) {
+            if (value === '' || value === null || value === undefined) return null;
+            const num = parseInt(value, 10);
+            if (isNaN(num) || num < 0 || num > 11) return null;
+            return num;
+        }
+
+        // Save data to ODS file
+        async function saveToFile() {
+            if (!fileHandle) return;
+
+            try {
+                setStatus('Saving...', 'saving');
+
+                // Convert data back to sheet format
+                const sheetData = data.map(person => ({
+                    'first name': person.firstName,
+                    'last name': person.lastName,
+                    'Person Labeling': person.label,
+                    'Table Number': person.tableNumber !== null ? person.tableNumber : ''
+                }));
+
+                // Convert table positions to sheet format
+                const tableData = [];
+                for (let i = 0; i <= 11; i++) {
+                    tableData.push({
+                        'Table Location': i,
+                        'x': Math.round(tablePositions[i].x),
+                        'y': Math.round(tablePositions[i].y)
+                    });
+                }
+
+                const workbook = XLSX.utils.book_new();
+
+                // Sheet 1: Seating
+                const worksheet = XLSX.utils.json_to_sheet(sheetData);
+                XLSX.utils.book_append_sheet(workbook, worksheet, 'Seating');
+
+                // Sheet 2: Tables
+                const tablesWorksheet = XLSX.utils.json_to_sheet(tableData);
+                XLSX.utils.book_append_sheet(workbook, tablesWorksheet, 'tables');
+
+                const wbout = XLSX.write(workbook, {bookType: 'ods', type: 'array'});
+                const blob = new Blob([wbout], {type: 'application/vnd.oasis.opendocument.spreadsheet'});
+
+                const writable = await fileHandle.createWritable();
+                await writable.write(blob);
+                await writable.close();
+
+                hasChanges = false;
+                setStatus('Saved at ' + new Date().toLocaleTimeString(), 'saved');
+            } catch (err) {
+                console.error('Save error:', err);
+                setStatus('Save failed: ' + err.message, 'error');
+            }
+        }
+
+        // Load file
+        async function loadFile() {
+            try {
+                const file = await fileHandle.getFile();
+                const result = await parseODSFile(file);
+                data = result.people;
+
+                // Load table positions if available, otherwise use defaults
+                initTablePositions();
+                if (result.tables) {
+                    result.tables.forEach(table => {
+                        const tableNum = parseInt(table.tableLocation, 10);
+                        if (tableNum >= 0 && tableNum <= 11 && !isNaN(table.x) && !isNaN(table.y)) {
+                            tablePositions[tableNum] = { x: table.x, y: table.y };
+                        }
+                    });
+                }
+
+                updateLegend();
+                render();
+                setStatus('Loaded ' + data.length + ' people', 'saved');
+            } catch (err) {
+                console.error('Load error:', err);
+                setStatus('Load failed: ' + err.message, 'error');
+            }
+        }
+
+        // Update tag legend
+        function updateLegend() {
+            const allTags = new Set();
+            data.forEach(person => {
+                if (person.label) {
+                    person.label.split(',').forEach(tag => {
+                        const trimmed = tag.trim();
+                        if (trimmed) allTags.add(trimmed);
+                    });
+                }
+            });
+
+            if (allTags.size === 0) {
+                labelLegend.innerHTML = '<div class="legend-item" style="color: #666;">No labels yet</div>';
+                return;
+            }
+
+            labelLegend.innerHTML = Array.from(allTags).map(tag => `
+                <div class="legend-item">
+                    <div class="legend-color" style="background: ${getTagColor(tag)};"></div>
+                    <span>${tag}</span>
+                </div>
+            `).join('');
+        }
+
+        // Create guest card HTML
+        function createGuestCard(person, forSidebar = false) {
+            const tags = person.label ? person.label.split(',').filter(t => t.trim()) : [];
+            const tagsHtml = tags.map(tag =>
+                `<span class="guest-tag" style="background: ${getTagColor(tag.trim())};">${tag.trim()}</span>`
+            ).join('');
+
+            const div = document.createElement('div');
+            div.className = 'guest-card' + (forSidebar ? ' in-sidebar' : '');
+            div.draggable = true;
+            div.dataset.personId = person.id;
+            div.innerHTML = `
+                <span class="guest-name">${person.firstName} ${person.lastName}</span>
+                ${tagsHtml ? `<div class="guest-tags">${tagsHtml}</div>` : ''}
+            `;
+
+            // Drag events
+            div.addEventListener('dragstart', (e) => {
+                e.stopPropagation();
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', person.id.toString());
+
+                // Delay adding classes to allow drag image to be captured
+                setTimeout(() => {
+                    div.classList.add('dragging');
+                    chartCanvas.classList.add('is-dragging');
+                }, 0);
+            });
+
+            div.addEventListener('dragend', () => {
+                div.classList.remove('dragging');
+                chartCanvas.classList.remove('is-dragging');
+                document.querySelectorAll('.drop-zone-active').forEach(el => {
+                    el.classList.remove('drop-zone-active');
+                });
+            });
+
+            return div;
+        }
+
+        // Position guests around a circle
+        function positionGuestsAroundTable(guestsOrbit, guests) {
+            const radius = 120; // Distance from center
+            const centerX = 140; // Half of orbit width
+            const centerY = 140; // Half of orbit height
+
+            guests.forEach((person, index) => {
+                const angle = (index / guests.length) * 2 * Math.PI - Math.PI / 2; // Start from top
+                const x = centerX + radius * Math.cos(angle);
+                const y = centerY + radius * Math.sin(angle);
+
+                const card = createGuestCard(person);
+                card.style.left = x + 'px';
+                card.style.top = y + 'px';
+                card.style.transform = 'translate(-50%, -50%)';
+
+                guestsOrbit.appendChild(card);
+            });
+        }
+
+        // Get table capacity class
+        function getCapacityClass(count) {
+            if (count >= 10) return 'over-capacity';
+            if (count <= 6) return 'under-capacity';
+            return 'good-capacity';
+        }
+
+        // Make element draggable
+        function makeDraggable(element, tableNum) {
+            let isDragging = false;
+            let startX, startY, initialX, initialY;
+
+            element.addEventListener('mousedown', (e) => {
+                if (e.target.classList.contains('guest-card') || e.target.closest('.guest-card')) {
+                    return; // Don't drag table when dragging guest
+                }
+                if (e.target.classList.contains('table-drop-zone')) {
+                    // Allow dragging from drop zone if not on a guest
+                }
+                isDragging = true;
+                startX = e.clientX;
+                startY = e.clientY;
+                initialX = tablePositions[tableNum].x;
+                initialY = tablePositions[tableNum].y;
+                element.style.zIndex = 100;
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isDragging) return;
+                const dx = (e.clientX - startX) / zoomLevel;
+                const dy = (e.clientY - startY) / zoomLevel;
+                tablePositions[tableNum].x = Math.max(160, initialX + dx);
+                tablePositions[tableNum].y = Math.max(160, initialY + dy);
+                element.style.left = tablePositions[tableNum].x + 'px';
+                element.style.top = tablePositions[tableNum].y + 'px';
+            });
+
+            document.addEventListener('mouseup', () => {
+                if (isDragging) {
+                    isDragging = false;
+                    element.style.zIndex = '';
+                    hasChanges = true;
+                }
+            });
+        }
+
+        // Setup drop zone
+        function setupDropZone(element, tableNum) {
+            element.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                e.dataTransfer.dropEffect = 'move';
+                element.classList.add('drop-zone-active');
+            });
+
+            element.addEventListener('dragleave', (e) => {
+                // Only remove if we're actually leaving the element
+                if (!element.contains(e.relatedTarget)) {
+                    element.classList.remove('drop-zone-active');
+                }
+            });
+
+            element.addEventListener('drop', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                element.classList.remove('drop-zone-active');
+                const personId = parseInt(e.dataTransfer.getData('text/plain'), 10);
+                const person = data.find(p => p.id === personId);
+                if (person) {
+                    person.tableNumber = tableNum;
+                    hasChanges = true;
+                    render();
+                }
+            });
+        }
+
+        // Render the seating chart
+        function render() {
+            // Clear existing tables
+            chartCanvas.querySelectorAll('.table-container').forEach(el => el.remove());
+            welcome.style.display = 'none';
+
+            // Group people by table
+            const tables = {};
+            const unassigned = [];
+
+            for (let i = 0; i <= 11; i++) {
+                tables[i] = [];
+            }
+
+            data.forEach(person => {
+                if (person.tableNumber !== null && person.tableNumber >= 0 && person.tableNumber <= 11) {
+                    tables[person.tableNumber].push(person);
+                } else {
+                    unassigned.push(person);
+                }
+            });
+
+            // Render tables
+            for (let i = 0; i <= 11; i++) {
+                const guests = tables[i];
+                const pos = tablePositions[i];
+
+                const containerEl = document.createElement('div');
+                containerEl.className = 'table-container';
+                containerEl.style.left = pos.x + 'px';
+                containerEl.style.top = pos.y + 'px';
+
+                // Drop zone (larger clickable area)
+                const dropZone = document.createElement('div');
+                dropZone.className = 'table-drop-zone';
+                containerEl.appendChild(dropZone);
+
+                // The visible circle
+                const tableEl = document.createElement('div');
+                tableEl.className = `table-circle ${getCapacityClass(guests.length)}`;
+                tableEl.innerHTML = `
+                    <span class="table-number">${i}</span>
+                    <span class="table-count">${guests.length} people</span>
+                `;
+                containerEl.appendChild(tableEl);
+
+                // Guests orbit
+                const guestsOrbit = document.createElement('div');
+                guestsOrbit.className = 'guests-orbit';
+                positionGuestsAroundTable(guestsOrbit, guests);
+                containerEl.appendChild(guestsOrbit);
+
+                makeDraggable(containerEl, i);
+                setupDropZone(dropZone, i);
+                setupDropZone(guestsOrbit, i);
+                setupDropZone(tableEl, i);
+
+                chartCanvas.appendChild(containerEl);
+            }
+
+            // Render unassigned
+            unassignedList.innerHTML = '';
+            unassigned.forEach(person => {
+                unassignedList.appendChild(createGuestCard(person, true));
+            });
+            unassignedCount.textContent = unassigned.length;
+
+            // Setup unassigned as drop zone
+            setupDropZone(unassignedList, null);
+        }
+
+        // Event listeners
+        openFileBtn.addEventListener('click', async () => {
+            try {
+                [fileHandle] = await window.showOpenFilePicker({
+                    types: [{
+                        description: 'ODS Spreadsheet',
+                        accept: {'application/vnd.oasis.opendocument.spreadsheet': ['.ods']}
+                    }]
+                });
+
+                await loadFile();
+                reloadBtn.disabled = false;
+                saveNowBtn.disabled = false;
+
+                // Start auto-save
+                if (autoSaveInterval) clearInterval(autoSaveInterval);
+                autoSaveInterval = setInterval(() => {
+                    if (hasChanges) {
+                        saveToFile();
+                    }
+                }, 5000);
+
+            } catch (err) {
+                if (err.name !== 'AbortError') {
+                    console.error('File open error:', err);
+                    setStatus('Error opening file: ' + err.message, 'error');
+                }
+            }
+        });
+
+        reloadBtn.addEventListener('click', async () => {
+            if (fileHandle) {
+                await loadFile();
+            }
+        });
+
+        saveNowBtn.addEventListener('click', async () => {
+            if (fileHandle) {
+                hasChanges = true;
+                await saveToFile();
+            }
+        });
+
+        // Initialize
+        initTablePositions();
+    </script>
+</body>
+</html>
